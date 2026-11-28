@@ -99,3 +99,19 @@ def route_pipeline(intention: str | None, tags: list[str] | tuple[str, ...] = ()
 
 def tag_for_intention(intention: str | None) -> str | None:
 	return INTENTION_TO_TAG.get(intention or "")
+
+
+# Formulaires du site -> intention. « infos » et « contact » n'imposent rien : l'intention vient des champs ou des tags,
+# sinon le contact va en Prospection pour revue humaine. Un type inconnu n'impose rien non plus.
+FORM_TYPES = {
+	"contact": None,
+	"infos": None,
+	"demande_seance": "Private Session",
+	"seance": "Private Session",
+	"demande_stage": "Training",
+	"rdv_pedagogique": "Training",
+}
+
+
+def intention_for_form(form: str | None) -> str | None:
+	return FORM_TYPES.get((form or "").strip().lower())

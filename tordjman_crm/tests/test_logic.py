@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tordjman_crm import fields, ghl_import, pipelines, taxonomy, whatsapp
+from tordjman_crm import fields, ghl_import, pipelines, taxonomy, team, whatsapp
 
 FIELD_TYPES = {"Data", "Small Text", "Long Text", "Int", "Check", "Date", "Datetime", "Select", "Section Break"}
 REFERENCE = next((p / "docs" / "crm-reference-for-tajfine.md" for p in Path(__file__).resolve().parents
@@ -196,3 +196,16 @@ class GhlImportTests(unittest.TestCase):
 	def test_summary_counts_unsubscribed(self):
 		contacts, skipped = ghl_import.read_export(self.CSV)
 		self.assertEqual(ghl_import.summarize(contacts, skipped, {"a3"})["desabonnes_email"], 1)
+
+
+class FormTypesAndTeamTests(unittest.TestCase):
+	def test_each_form_type_routes_to_the_expected_pipeline(self):
+		self.assertEqual(pipelines.route_pipeline(pipelines.intention_for_form("demande_seance")), "Séances")
+		self.assertEqual(pipelines.route_pipeline(pipelines.intention_for_form("rdv_pedagogique")), "Formation")
+		self.assertEqual(pipelines.route_pipeline(pipelines.intention_for_form("demande_stage")), "Formation")
+		self.assertEqual(pipelines.route_pipeline(pipelines.intention_for_form("infos")), "Prospection")
+		self.assertEqual(pipelines.route_pipeline(pipelines.intention_for_form("inconnu")), "Prospection")
+
+	def test_gwladys_has_only_the_commercial_role_and_gregory_everything(self):
+		self.assertEqual(team.roles_for("gwladys"), ("Sales User",))
+		self.assertIn("System Manager", team.roles_for("gregory"))

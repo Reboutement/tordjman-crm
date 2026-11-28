@@ -47,7 +47,7 @@ def create_lead(payload: str | dict, dry_run: bool = False) -> dict:
 	if bad:
 		return {"status": "rejected", "reason": "tags non canoniques", "tags": bad}
 
-	intention = data.get("intention")
+	intention = data.get("intention") or pipelines.intention_for_form(data.get("form"))
 	if intention and intention not in fieldmod.INTENTION_VALUES:
 		return {"status": "rejected", "reason": f"intention inconnue : {intention}"}
 	intent_tag = pipelines.tag_for_intention(intention)
