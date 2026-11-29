@@ -219,7 +219,11 @@ class GhlPipelineMappingTests(unittest.TestCase):
 	def test_every_mapped_target_exists_in_the_frappe_pipelines(self):
 		for table in ghl_pipelines._RAW.values():
 			for pipeline, stage in table.values():
+				if pipeline is None or stage == ghl_pipelines.ONLINE_OR_PRESENTIEL:
+					continue  # stade chatbot = étiquette seule ; ou étape choisie selon les tags du contact
 				self.assertIn(stage, [name for name, _t, _c in pipelines.PIPELINES[pipeline]], (pipeline, stage))
+		for stage in ("Learning (en ligne)", "En formation (présentiel)"):
+			self.assertIn(stage, [name for name, _t, _c in pipelines.PIPELINES["Formation"]])
 
 	def test_seances_keep_their_names_and_lost_statuses_go_to_lost(self):
 		self.assertEqual(ghl_pipelines.map_stage(self.SEANCES, "Contact pris")[2], "Séances – Contact pris")
@@ -235,13 +239,29 @@ class GhlPipelineMappingTests(unittest.TestCase):
 			self.assertEqual(ghl_pipelines.map_stage(self.TRANSMISSION, stage)[1], stage)
 		self.assertEqual(ghl_pipelines.map_stage(self.TRANSMISSION, "Apporteur d’affaires")[1], "Apporteur d'affaires")
 
-	def test_doubtful_stages_are_not_guessed(self):
-		self.assertIsNone(ghl_pipelines.map_stage("ifQYHUEOsGGW57Y4BdWp", "Accès envoyé"))
-		self.assertIsNone(ghl_pipelines.map_stage("zGoR8UxFSEwo6NxxT91g", "En coaching individuel"))
-		self.assertIsNone(ghl_pipelines.map_stage("bodIS0A9ChjadjUFXY9U", "Lead chaud"))
-		self.assertIsNone(ghl_pipelines.map_stage("inconnu", "Nouveau"))
-		report = ghl_pipelines.unresolved_report([("ifQYHUEOsGGW57Y4BdWp", "Accès envoyé", "open")] * 3)
-		self.assertEqual(report, {("en_ligne", "Accès envoyé"): 3})
+	def test_unknown_stage_or_pipeline_is_never_guessed(self):
+		self.assertIsNone(ghl_pipelines.resolve("ifQYHUEOsGGW57Y4BdWp", "Étape inventée"))
+		self.assertIsNone(ghl_pipelines.resolve("inconnu", "Nouveau"))
+		report = ghl_pipelines.unresolved_report([("ifQYHUEOsGGW57Y4BdWp", "Étape inventée", "open")] * 3)
+		self.assertEqual(report, {("en_ligne", "Étape inventée"): 3})
+
+	def test_online_course_stages_land_in_learning_with_their_tags(self):
+		for stage in ("Accès envoyé", "Client actif", "Upsell proposé", "Terminé / Inactif"):
+			self.assertEqual(ghl_pipelines.resolve("ifQYHUEOsGGW57Y4BdWp", stage)["stage"], "Learning (en ligne)")
+		self.assertEqual(ghl_pipelines.resolve("ifQYHUEOsGGW57Y4BdWp", "Upsell proposé")["tags"], ["upsell_propose"])
+
+	def test_student_follow_up_uses_the_contact_tags_to_tell_online_from_in_person(self):
+		pid = "zGoR8UxFSEwo6NxxT91g"
+		self.assertEqual(ghl_pipelines.resolve(pid, "En formation active", None, ["intent_learning"])["stage"], "Learning (en ligne)")
+		self.assertEqual(ghl_pipelines.resolve(pid, "En formation active", None, ["intent_training"])["stage"], "En formation (présentiel)")
+		self.assertEqual(ghl_pipelines.resolve(pid, "En coaching individuel")["stage"], "Module complémentaire")
+		self.assertEqual(ghl_pipelines.resolve(pid, "En pause / en attente")["stage"], "À relancer (frigo)")
+
+	def test_chatbot_stages_become_tags_and_only_hot_leads_get_a_deal(self):
+		pid = "bodIS0A9ChjadjUFXY9U"
+		self.assertEqual(ghl_pipelines.resolve(pid, "Nurturing (froid)"), {"pipeline": None, "stage": None, "status_name": None, "tags": ["bot_stage_nurturing"]})
+		self.assertEqual(ghl_pipelines.resolve(pid, "Lead chaud ")["pipeline"], "Prospection")
+		self.assertIn("bot_stage_stop", ghl_pipelines.DO_NOT_CONTACT_UNTIL_CONFIRMED)
 
 
 class DocumentedTagsTests(unittest.TestCase):
