@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tordjman_crm import fields, ghl_import, ghl_pipelines, pipelines, taxonomy, team, whatsapp
+from tordjman_crm import fields, ghl_import, ghl_opps, ghl_pipelines, ghl_sync, pipelines, taxonomy, team, whatsapp
 
 FIELD_TYPES = {"Data", "Small Text", "Long Text", "Int", "Check", "Date", "Datetime", "Select", "Section Break"}
 REFERENCE = next((p / "docs" / "crm-reference-for-tajfine.md" for p in Path(__file__).resolve().parents
@@ -277,3 +277,74 @@ class DocumentedTagsTests(unittest.TestCase):
 	def test_undocumented_legacy_tags_are_kept_as_they_are(self):
 		self.assertEqual(ghl_import.normalize_tags("legacy_frigo, ex_bdr_fup, seq_n0_base")[0],
 		                 ["legacy_frigo", "ex_bdr_fup", "seq_n0_base"])
+
+
+class GhlSyncTests(unittest.TestCase):
+	class FakeResponse:
+		def __init__(self, payload): self.payload = payload
+		def __enter__(self): return self
+		def __exit__(self, *a): return False
+		def read(self): import json; return json.dumps(self.payload).encode()
+
+	def client(self, pages):
+		calls = []
+		def opener(request, timeout=0):
+			calls.append(request.full_url)
+			return self.FakeResponse(pages.pop(0))
+		return ghl_sync.GhlClient("jeton-secret", "LOC", opener=opener, sleep=lambda s: None), calls
+
+	def test_pagination_follows_the_cursor_until_the_end(self):
+		client, calls = self.client([
+			{"contacts": [{"id": "a"}, {"id": "b"}], "meta": {"nextPageUrl": "x", "startAfter": 5, "startAfterId": "b"}},
+			{"contacts": [{"id": "c"}], "meta": {}}])
+		ids = [c["id"] for c in ghl_sync.paginate(client, "/contacts/", {"locationId": "LOC"}, "contacts")]
+		self.assertEqual(ids, ["a", "b", "c"])
+		self.assertIn("startAfterId=b", calls[1])
+
+	def test_limit_stops_early(self):
+		client, _ = self.client([{"contacts": [{"id": str(i)} for i in range(5)], "meta": {"nextPageUrl": "x", "startAfterId": "4"}}])
+		self.assertEqual(len(list(ghl_sync.paginate(client, "/contacts/", {}, "contacts", limit=3))), 3)
+
+	def test_errors_never_contain_the_token(self):
+		import urllib.error
+		def opener(request, timeout=0):
+			raise urllib.error.HTTPError(request.full_url, 401, "no", {}, None)
+		client = ghl_sync.GhlClient("jeton-secret", "LOC", opener=opener, sleep=lambda s: None)
+		with self.assertRaises(ghl_sync.GhlError) as ctx:
+			client.get("/contacts/")
+		self.assertNotIn("jeton-secret", str(ctx.exception))
+
+	def test_missing_token_is_refused(self):
+		with self.assertRaises(ghl_sync.GhlError):
+			ghl_sync.GhlClient("", "LOC")
+
+
+class GhlOppsTests(unittest.TestCase):
+	PIPES = [{"id": "On2w1vxTEb6iahPEDUVk", "stages": [{"id": "s1", "name": "RDV confirmé"}]},
+	         {"id": "bodIS0A9ChjadjUFXY9U", "stages": [{"id": "s2", "name": "Nurturing (froid)"}, {"id": "s3", "name": "Lead chaud "}]},
+	         {"id": "ifQYHUEOsGGW57Y4BdWp", "stages": [{"id": "s4", "name": "Étape inventée"}]}]
+
+	def names(self): return ghl_opps.stage_names(self.PIPES)
+
+	def test_a_booked_seance_becomes_a_deal_with_its_own_value(self):
+		plan = ghl_opps.plan_for({"id": "o1", "contactId": "c1", "pipelineId": "On2w1vxTEb6iahPEDUVk", "pipelineStageId": "s1",
+		                          "status": "open", "monetaryValue": 60, "createdAt": "2026-11-29T06:06:03.905Z",
+		                          "attributions": [{"isFirst": True, "utmAdId": "123", "utmCampaign": "brasles"}]}, self.names())
+		self.assertEqual((plan["kind"], plan["status_name"], plan["value"], plan["ad_id"]), ("deal", "Séances – RDV confirmé", 60, "123"))
+		self.assertEqual(plan["created"], "2026-11-29 06:06:03")
+
+	def test_chatbot_nurturing_is_tags_only_and_unknown_stages_are_reported(self):
+		tags = ghl_opps.plan_for({"id": "o2", "contactId": "c", "pipelineId": "bodIS0A9ChjadjUFXY9U", "pipelineStageId": "s2", "status": "open"}, self.names())
+		self.assertEqual((tags["kind"], tags["tags"]), ("tags_only", ["bot_stage_nurturing"]))
+		bad = ghl_opps.plan_for({"id": "o3", "contactId": "c", "pipelineId": "ifQYHUEOsGGW57Y4BdWp", "pipelineStageId": "s4", "status": "open"}, self.names())
+		self.assertEqual(bad["kind"], "unresolved")
+		report = ghl_opps.summarize([tags, bad])
+		self.assertEqual(report["non_resolues"], {"en_ligne / Étape inventée": 1})
+
+	def test_dnd_is_read_from_the_api_contact(self):
+		contact = ghl_import.contact_from_api({"id": "c1", "firstName": "A", "email": "a@x.fr", "tags": ["intent-training"],
+		                                       "dnd": False, "dndSettings": {"Email": {"status": "active"}}})
+		self.assertTrue(contact["email_dnd"])
+		self.assertFalse(contact["sms_dnd"])
+		self.assertEqual(contact["tags"], ["intent_training"])
+		self.assertTrue(ghl_import.contact_from_api({"id": "c2", "email": "b@x.fr", "dnd": True})["sms_dnd"])
