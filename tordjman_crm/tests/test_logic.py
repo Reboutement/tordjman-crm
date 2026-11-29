@@ -3,7 +3,7 @@ import re
 import unittest
 from pathlib import Path
 
-from tordjman_crm import fields, ghl_import, pipelines, taxonomy, team, whatsapp
+from tordjman_crm import fields, ghl_import, ghl_pipelines, pipelines, taxonomy, team, whatsapp
 
 FIELD_TYPES = {"Data", "Small Text", "Long Text", "Int", "Check", "Date", "Datetime", "Select", "Section Break"}
 REFERENCE = next((p / "docs" / "crm-reference-for-tajfine.md" for p in Path(__file__).resolve().parents
@@ -48,7 +48,7 @@ class PipelineTests(unittest.TestCase):
 	def test_the_four_pipelines_wanted_by_the_owner(self):
 		self.assertEqual(list(pipelines.PIPELINES), ["Prospection", "Séances", "Formation", "B2B"])
 		self.assertEqual({k: len(v) for k, v in pipelines.PIPELINES.items()},
-		                 {"Prospection": 6, "Séances": 5, "Formation": 5, "B2B": 5})
+		                 {"Prospection": 6, "Séances": 7, "Formation": 14, "B2B": 5})
 
 	def test_every_working_pipeline_ends_with_a_lost_stage(self):
 		for name in ("Séances", "Formation", "B2B"):
@@ -209,3 +209,51 @@ class FormTypesAndTeamTests(unittest.TestCase):
 	def test_gwladys_has_only_the_commercial_role_and_gregory_everything(self):
 		self.assertEqual(team.roles_for("gwladys"), ("Sales User",))
 		self.assertIn("System Manager", team.roles_for("gregory"))
+
+
+class GhlPipelineMappingTests(unittest.TestCase):
+	SEANCES = "On2w1vxTEb6iahPEDUVk"
+	BDR = "6ER6E51zLltXKpNOXbal"
+	TRANSMISSION = "mQqrin4Q5cw5wBFWEwNK"
+
+	def test_every_mapped_target_exists_in_the_frappe_pipelines(self):
+		for table in ghl_pipelines._RAW.values():
+			for pipeline, stage in table.values():
+				self.assertIn(stage, [name for name, _t, _c in pipelines.PIPELINES[pipeline]], (pipeline, stage))
+
+	def test_seances_keep_their_names_and_lost_statuses_go_to_lost(self):
+		self.assertEqual(ghl_pipelines.map_stage(self.SEANCES, "Contact pris")[2], "Séances – Contact pris")
+		self.assertEqual(ghl_pipelines.map_stage(self.SEANCES, "RDV proposé", "lost")[1], "Perdu / sans suite")
+
+	def test_emoji_and_accents_do_not_break_matching(self):
+		self.assertEqual(ghl_pipelines.map_stage(self.BDR, "❌ RDV no-show")[1], "Absent / annulé")
+		self.assertEqual(ghl_pipelines.map_stage(self.BDR, "🎓 Client → formation")[1], "Inscrit (paiement reçu)")
+		self.assertEqual(ghl_pipelines.map_stage(self.BDR, "🧊 Frigo / Pas maintenant")[1], "À relancer (frigo)")
+
+	def test_grades_of_the_formation_path_are_mapped(self):
+		for stage in ("Praticien certifié", "Formation formateur (en cours)", "Formateur certifié", "Apporteur d'affaires"):
+			self.assertEqual(ghl_pipelines.map_stage(self.TRANSMISSION, stage)[1], stage)
+		self.assertEqual(ghl_pipelines.map_stage(self.TRANSMISSION, "Apporteur d’affaires")[1], "Apporteur d'affaires")
+
+	def test_doubtful_stages_are_not_guessed(self):
+		self.assertIsNone(ghl_pipelines.map_stage("ifQYHUEOsGGW57Y4BdWp", "Accès envoyé"))
+		self.assertIsNone(ghl_pipelines.map_stage("zGoR8UxFSEwo6NxxT91g", "En coaching individuel"))
+		self.assertIsNone(ghl_pipelines.map_stage("bodIS0A9ChjadjUFXY9U", "Lead chaud"))
+		self.assertIsNone(ghl_pipelines.map_stage("inconnu", "Nouveau"))
+		report = ghl_pipelines.unresolved_report([("ifQYHUEOsGGW57Y4BdWp", "Accès envoyé", "open")] * 3)
+		self.assertEqual(report, {("en_ligne", "Accès envoyé"): 3})
+
+
+class DocumentedTagsTests(unittest.TestCase):
+	def test_protected_tags_are_never_rewritten(self):
+		for tag in taxonomy.PROTECTED_TAGS:
+			self.assertEqual(ghl_import.normalize_tags(tag), ([tag], []))
+			self.assertTrue(taxonomy.check_tag(tag)[0])
+
+	def test_documented_geo_tags_are_accepted_and_dashed_variants_corrected(self):
+		self.assertEqual(ghl_import.normalize_tags("geo_island_guadeloupe, geo-island-martinique")[0],
+		                 ["geo_island_guadeloupe", "geo_island_martinique"])
+
+	def test_undocumented_legacy_tags_are_kept_as_they_are(self):
+		self.assertEqual(ghl_import.normalize_tags("legacy_frigo, ex_bdr_fup, seq_n0_base")[0],
+		                 ["legacy_frigo", "ex_bdr_fup", "seq_n0_base"])

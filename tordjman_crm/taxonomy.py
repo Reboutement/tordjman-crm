@@ -25,7 +25,23 @@ CANONICAL_TAGS = (
 	"segment_spa",
 	"segment_praticien",
 	"human_takeover_needed",
+	# Ajouts documentés dans Reboutement/frenchbodyreset docs/tags-taxonomy.md (2026-07-23 à 2026-08-26), snake_case uniquement.
+	"channel_email", "channel_whatsapp",
+	"geo_island_guadeloupe", "geo_island_martinique", "geo_island_saint_martin", "geo_island_saint_barthelemy",
+	"geo_city_sayulita", "geo_territory_french_guiana",
+	"campaign_conciergeries_yachts", "campaign_conciergerie_vip", "campaign_mini_workshops",
+	"campaign_conciergeries_villas", "campaign_practitioner_training", "campaign_yachting", "campaign_monitoring",
+	"segment_yachting", "segment_b2c_premium", "segment_retraite", "segment_wellness",
+	"reoriente_praticien_reseau", "sans_reponse_24h", "payment_cash_onsite",
 )
+
+# Tags dont dépend la production GHL : jamais renommés, jamais supprimés, jamais écrasés par un import ou un miroir.
+# `client_booked` arrête toutes les relances dès qu'une réservation valide existe : toute automatisation du nouveau
+# CRM doit le respecter avant d'envoyer quoi que ce soit.
+PROTECTED_TAGS = ("client_booked", "reactivation_session_fr", "a_supprimer_test_technique")
+
+# Reste en suspens (à trancher par le propriétaire) : intent_learning (120 contacts) est cité comme actif par
+# tags-taxonomy.md, mais formation-app/CLAUDE.md le déclare erreur de saisie à corriger.
 
 # Écritures explicitement interdites par la référence.
 FORBIDDEN_TAGS = (

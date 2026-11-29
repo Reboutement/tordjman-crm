@@ -1,7 +1,7 @@
 """Les quatre pipelines voulus par le propriétaire (2026-11-07) : Prospection, Séances, Formation, B2B.
 Pipelines et étapes. Frappe CRM n'a pas d'objet pipeline : chaque étape est un « CRM Deal Status » dont le
 nom est « <Pipeline> – <Étape> » (tiret demi-cadratin, convention déjà présente sur les préproductions).
-Prospection reprend les étapes de GHL du 2026-11-01 ; les trois autres sont une proposition simplifiée (à valider). Sans dépendance à Frappe."""
+Prospection reprend les étapes de GHL du 2026-11-01 ; Séances, Formation et B2B validés par le propriétaire le 2026-11-28 (ajouts : Contact pris, Absent / annulé, À relancer (frigo), grades de la formation). Sans dépendance à Frappe."""
 
 SEP = " – "
 
@@ -17,16 +17,29 @@ PIPELINES: dict[str, tuple[tuple[str, str, str], ...]] = {
 	),
 	"Séances": (
 		("Nouveau lead", "Open", "gray"),
+		("Contact pris", "Ongoing", "orange"),
 		("RDV proposé", "Ongoing", "blue"),
 		("RDV confirmé", "Ongoing", "green"),
 		("Séance réalisée", "Won", "teal"),
+		("Absent / annulé", "On Hold", "yellow"),  # jamais compté comme chiffre d'affaires réalisé
 		("Perdu / sans suite", "Lost", "red"),
 	),
+	# Avant-vente (Nouveau -> Conseil donné), puis la montée en grade de l'élève. Noms repris de la structure déjà en
+	# place dans GHL (pipeline Transmission) ; « Module complémentaire » est ajouté à la demande du propriétaire.
 	"Formation": (
 		("Nouveau", "Open", "gray"),
 		("RDV pédagogique confirmé", "Ongoing", "green"),
+		("Absent / annulé", "On Hold", "yellow"),
 		("Conseil donné", "Ongoing", "blue"),
+		("À relancer (frigo)", "Ongoing", "yellow"),
 		("Inscrit (paiement reçu)", "Won", "teal"),
+		("En formation (présentiel)", "Won", "blue"),
+		("Learning (en ligne)", "Won", "blue"),
+		("Praticien certifié", "Won", "orange"),
+		("Module complémentaire", "Won", "green"),
+		("Formation formateur (en cours)", "Won", "orange"),
+		("Formateur certifié", "Won", "green"),
+		("Apporteur d'affaires", "Won", "teal"),
 		("Perdu / sans suite", "Lost", "red"),
 	),
 	"B2B": (
