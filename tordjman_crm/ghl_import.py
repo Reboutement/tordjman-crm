@@ -106,15 +106,23 @@ def run(file_path, email_dnd_file=None, dry_run=True, limit=0):
 	if limit:
 		contacts = contacts[:limit]
 	report = summarize(contacts, skipped, dnd_ids)
-	existing = set(frappe.get_all("Contact", filters={"custom_ghl_contact_id": ["in", [c["ghl_id"] for c in contacts]]},
-	                              pluck="custom_ghl_contact_id")) if contacts else set()
+	existing_rows = frappe.get_all("Contact", filters={"custom_ghl_contact_id": ["in", [c["ghl_id"] for c in contacts]]},
+	                               fields=["name", "custom_ghl_contact_id"]) if contacts else []
+	existing = {r["custom_ghl_contact_id"]: r["name"] for r in existing_rows}
 	report["deja_presents"] = len(existing)
 	if dry_run:
 		return {"dry_run": True, **report}
 	has_unsub = frappe.get_meta("Contact").has_field("unsubscribed")
-	created = 0
+	created = updated = 0
 	for i, c in enumerate(contacts, 1):
 		if c["ghl_id"] in existing:
+			# Déjà présent (par ex. le test de 50 lignes) : on complète seulement les tags et le statut de désabonnement.
+			name = existing[c["ghl_id"]]
+			if has_unsub and c["ghl_id"] in dnd_ids:
+				frappe.db.set_value("Contact", name, "unsubscribed", 1)
+			for tag in c["tags"] + (["email_dnd"] if (c["ghl_id"] in dnd_ids and not has_unsub) else []):
+				add_tag(tag, "Contact", name)
+			updated += 1
 			continue
 		doc = frappe.new_doc("Contact")
 		doc.first_name, doc.last_name, doc.company_name = c["first_name"], c["last_name"], c["company"]
@@ -134,4 +142,4 @@ def run(file_path, email_dnd_file=None, dry_run=True, limit=0):
 		if i % 200 == 0:
 			frappe.db.commit()
 	frappe.db.commit()
-	return {"dry_run": False, "crees": created, **report}
+	return {"dry_run": False, "crees": created, "completes": updated, **report}
